@@ -1106,4 +1106,100 @@ def build_handlers() -> Dict[str, Any]:
         "cleanup_reports": handle_cleanup_reports,
         "cleanup_notes": handle_cleanup_notes,
         "clear_failed_tasks": handle_clear_failed_tasks,
+        "process_inbox": handle_process_inbox,
+    }
+
+def handle_reject_all_approvals(task: Any) -> Dict[str, Any]:
+    db_path = Path.cwd() / "data" / "partner.db"
+    now_iso = datetime.now(timezone.utc).isoformat()
+    with sqlite3.connect(db_path) as conn:
+        cur = conn.execute(
+            """
+            UPDATE task_queue
+            SET status = 'CANCELLED', updated_at = ?
+            WHERE status = 'WAITING_APPROVAL'
+            """,
+            (now_iso,),
+        )
+        conn.commit()
+        rejected_count = cur.rowcount
+
+    return {"rejected_all": rejected_count, "updated_at": now_iso}
+
+
+def _inbox_dir() -> Path:
+    inbox = (Path.cwd() / "data" / "inbox").resolve()
+    inbox.mkdir(parents=True, exist_ok=True)
+    return inbox
+
+
+def _processed_dir() -> Path:
+    processed = (Path.cwd() / "data" / "inbox" / "processed").resolve()
+    processed.mkdir(parents=True, exist_ok=True)
+    return processed
+
+
+def handle_process_inbox(task: Any) -> Dict[str, Any]:
+    """
+    Находит новые .txt и .md файлы в data/inbox, формирует структурированную выжимку
+    в data/reports и переносит исходный файл в data/inbox/processed.
+    """
+    inbox = _inbox_dir()
+    processed = _processed_dir()
+    reports_dir = _reports_dir()
+
+    candidates = [
+        p for p in sorted(inbox.iterdir())
+        if p.is_file() and p.suffix.lower() in (".txt", ".md")
+    ]
+
+    if not candidates:
+        return {"processed_count": 0, "files": [], "message": "Новых файлов в data/inbox нет"}
+
+    handled: List[Dict[str, Any]] = []
+    for src in candidates:
+        raw_text = src.read_text(encoding="utf-8", errors="replace").strip()
+        lines = [line.strip() for line in raw_text.splitlines() if line.strip()]
+        words = raw_text.split()
+
+        # Берём первые содержательные строки как ключевые тезисы
+        key_points = lines[:5]
+        summary_doc = {
+            "source_file": src.name,
+            "processed_at": datetime.now(timezone.utc).isoformat(),
+            "stats": {
+                "lines": len(lines),
+                "words": len(words),
+                "chars": len(raw_text),
+            },
+            "key_points": key_points,
+            "preview": raw_text[:500],
+        }
+
+        report_file = _safe_file_in_dir(
+            reports_dir, f"inbox_{src.stem}", f"inbox_{src.stem}", ".json"
+        )
+        report_file.write_text(
+            json.dumps(summary_doc, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+
+        dest_file = processed / src.name
+        if dest_file.exists():
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+            dest_file = processed / f"{src.stem}_{stamp}{src.suffix}"
+        shutil.move(str(src), str(dest_file))
+
+        handled.append(
+            {
+                "source": src.name,
+                "report": str(report_file),
+                "moved_to": str(dest_file),
+                "words": len(words),
+            }
+        )
+
+    return {
+        "processed_count": len(handled),
+        "files": handled,
     }
