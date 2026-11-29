@@ -1,35 +1,35 @@
 import argparse
-from datetime import datetime, timezone
 import json
 from pathlib import Path
-import sqlite3
 import sys
-import uuid
+
+from core.task_queue import enqueue_task as queue_enqueue_task
+from storage.database import ensure_initial_creator_workspace
 
 
-def enqueue_task(operation_type: str, payload: dict, workspace_id: int = 1, is_mutating: int = 1) -> str:
+def enqueue_task(
+    operation_type: str,
+    payload: dict,
+    workspace_id: int = 1,
+    is_mutating: int = 1,
+    actor_id: int | None = None,
+) -> str:
     db_path = Path("data/partner.db")
     if not db_path.exists():
-        raise FileNotFoundError("База data/partner.db ещё не создана. Сначала запусти агента хотя бы один раз.")
-
-    task_id = str(uuid.uuid4())
-    now_iso = datetime.now(timezone.utc).isoformat()
-    payload_json = json.dumps(payload, ensure_ascii=False)
-
-    with sqlite3.connect(db_path) as conn:
-        conn.execute(
-            """
-            INSERT INTO task_queue (
-                task_id, workspace_id, operation_type, status, is_mutating,
-                idempotency_key, payload_json, result_json, error_message,
-                created_at, updated_at
-            ) VALUES (?, ?, ?, 'PENDING', ?, NULL, ?, NULL, NULL, ?, ?)
-            """,
-            (task_id, workspace_id, operation_type, is_mutating, payload_json, now_iso, now_iso),
+        raise FileNotFoundError(
+            "База data/partner.db ещё не создана. Сначала запусти агента хотя бы один раз."
         )
-        conn.commit()
 
-    return task_id
+    ensure_initial_creator_workspace(db_path)
+    rec = queue_enqueue_task(
+        db_path,
+        workspace_id=workspace_id,
+        operation_type=operation_type,
+        payload=payload,
+        is_mutating=bool(is_mutating),
+        actor_id=actor_id,
+    )
+    return rec.task_id
 
 
 def main() -> None:
@@ -39,6 +39,12 @@ def main() -> None:
         "--payload",
         default="{}",
         help='JSON с параметрами задачи, например: \'{"name":"test","content":"привет"}\'',
+    )
+    parser.add_argument(
+        "--workspace-id",
+        type=int,
+        default=1,
+        help="ID рабочего пространства (по умолчанию 1)",
     )
     args = parser.parse_args()
 
@@ -52,7 +58,11 @@ def main() -> None:
         print("[ОШИБКА] --payload должен быть JSON-объектом {...}", file=sys.stderr)
         sys.exit(1)
 
-    task_id = enqueue_task(operation_type=args.operation, payload=payload)
+    task_id = enqueue_task(
+        operation_type=args.operation,
+        payload=payload,
+        workspace_id=args.workspace_id,
+    )
     print(f"[OK] Задача добавлена в очередь: id={task_id} | op={args.operation} | payload={payload}")
 
 

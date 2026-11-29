@@ -1,48 +1,36 @@
-from datetime import datetime, timezone
-import json
 from pathlib import Path
 import sqlite3
 from typing import Any, Dict, List
-import uuid
 
-from core.task_queue import init_task_queue
+from core.task_queue import enqueue_task, init_task_queue
 from core.task_runner import init_db, startup_recovery
 from handlers import build_handlers
 from planner import build_plan_from_goal
 from runner_loop import run_loop_with_ctrl_c
 from security.permissions import AutonomyMode, normalize_mode
+from storage.database import ensure_initial_creator_workspace, get_workspace_context
 
 
 DB_PATH = Path("data/partner.db")
 
 
-def enqueue_steps(db_path: Path, steps: List[Dict[str, Any]], workspace_id: int = 1) -> List[str]:
+def enqueue_steps(
+    db_path: Path,
+    steps: List[Dict[str, Any]],
+    workspace_id: int = 1,
+    actor_id: int | None = None,
+) -> List[str]:
     task_ids: List[str] = []
-    with sqlite3.connect(db_path) as conn:
-        for step in steps:
-            task_id = str(uuid.uuid4())
-            now_iso = datetime.now(timezone.utc).isoformat()
-            payload_json = json.dumps(step.get("payload") or {}, ensure_ascii=False)
-            conn.execute(
-                """
-                INSERT INTO task_queue (
-                    task_id, workspace_id, operation_type, status, is_mutating,
-                    idempotency_key, payload_json, result_json, error_message,
-                    created_at, updated_at
-                ) VALUES (?, ?, ?, 'PENDING', ?, NULL, ?, NULL, NULL, ?, ?)
-                """,
-                (
-                    task_id,
-                    workspace_id,
-                    step["op"],
-                    int(step.get("is_mutating", 1)),
-                    payload_json,
-                    now_iso,
-                    now_iso,
-                ),
-            )
-            task_ids.append(task_id)
-        conn.commit()
+    for step in steps:
+        rec = enqueue_task(
+            db_path,
+            workspace_id=workspace_id,
+            operation_type=step["op"],
+            payload=step.get("payload") or {},
+            is_mutating=bool(step.get("is_mutating", 1)),
+            actor_id=actor_id,
+        )
+        task_ids.append(rec.task_id)
     return task_ids
 
 
@@ -70,13 +58,14 @@ def fetch_execution_report(db_path: Path, task_ids: List[str]) -> List[Dict[str,
 
 
 def main() -> None:
-    workspace_id = 1
-    owner_id = 1
-    mode = normalize_mode("AUTOMATIC") if callable(normalize_mode) else AutonomyMode.AUTOMATIC
-    mode_str = mode.value if hasattr(mode, "value") else str(mode)
-
     init_db(DB_PATH)
     init_task_queue(DB_PATH)
+    creator_id, workspace_id = ensure_initial_creator_workspace(DB_PATH)
+    ws_ctx = get_workspace_context(DB_PATH, workspace_id) or {}
+    mode_str = ws_ctx.get("autonomy_mode") or normalize_mode("APPROVAL").value
+    if mode_str == "DISABLED":
+        mode_str = AutonomyMode.APPROVAL.value
+
     recovered = startup_recovery(DB_PATH)
 
     print("==========================================")
@@ -104,12 +93,12 @@ def main() -> None:
         print(f"\n[ПАРТНЁР | ПЛАН] {plan_desc}")
         print(f"[ПАРТНЁР | ШАГИ] Всего операций: {len(steps)} -> {[s['op'] for s in steps]}")
 
-        task_ids = enqueue_steps(DB_PATH, steps, workspace_id=workspace_id)
+        task_ids = enqueue_steps(DB_PATH, steps, workspace_id=workspace_id, actor_id=creator_id)
 
         run_loop_with_ctrl_c(
             db_path=DB_PATH,
             workspace_id=workspace_id,
-            owner_id=owner_id,
+            owner_id=creator_id,
             handlers=handlers,
             mode_str=mode_str,
             poll_interval=0.5,
