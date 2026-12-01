@@ -9,6 +9,7 @@ from planner import build_plan_from_goal
 from runner_loop import run_loop_with_ctrl_c
 from security.permissions import AutonomyMode, normalize_mode
 from storage.database import ensure_initial_creator_workspace, get_workspace_context
+from core.partner_marketing import init_marketing_tables
 
 
 DB_PATH = Path("data/partner.db")
@@ -60,6 +61,8 @@ def fetch_execution_report(db_path: Path, task_ids: List[str]) -> List[Dict[str,
 def main() -> None:
     init_db(DB_PATH)
     init_task_queue(DB_PATH)
+    init_marketing_tables(DB_PATH)
+    print("[STARTUP] Таблицы маркетинга инициализированы.")
     creator_id, workspace_id = ensure_initial_creator_workspace(DB_PATH)
     ws_ctx = get_workspace_context(DB_PATH, workspace_id) or {}
     mode_str = ws_ctx.get("autonomy_mode") or normalize_mode("APPROVAL").value
