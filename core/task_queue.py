@@ -521,3 +521,35 @@ def _row_to_task(row: sqlite3.Row) -> TaskRecord:
         created_at=str(row["created_at"]),
         updated_at=str(row["updated_at"]),
     )
+
+def get_pending_tasks(db_path: Path, workspace_id: int, limit: int = 10) -> list[dict]:
+    """Возвращает список задач, ожидающих одобрения."""
+    with sqlite3.connect(db_path) as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(
+            "SELECT task_id, operation_type, payload, created_at FROM task_queue "
+            "WHERE workspace_id = ? AND status = 'WAITING_APPROVAL' "
+            "ORDER BY created_at ASC LIMIT ?",
+            (workspace_id, limit)
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+def approve_task(db_path: Path, task_id: str, actor_id: int | None = None) -> bool:
+    """Меняет статус задачи с WAITING_APPROVAL на PENDING для выполнения."""
+    with sqlite3.connect(db_path) as conn:
+        cursor = conn.execute(
+            "UPDATE task_queue SET status = 'PENDING', approved_by = ?, approved_at = CURRENT_TIMESTAMP "
+            "WHERE task_id = ? AND status = 'WAITING_APPROVAL'",
+            (actor_id, task_id)
+        )
+        return cursor.rowcount > 0
+
+def reject_task(db_path: Path, task_id: str, actor_id: int | None = None, reason: str = "Отклонено пользователем") -> bool:
+    """Меняет статус задачи на REJECTED и сохраняет причину."""
+    with sqlite3.connect(db_path) as conn:
+        cursor = conn.execute(
+            "UPDATE task_queue SET status = 'REJECTED', error_message = ?, approved_by = ?, approved_at = CURRENT_TIMESTAMP "
+            "WHERE task_id = ? AND status = 'WAITING_APPROVAL'",
+            (reason, actor_id, task_id)
+        )
+        return cursor.rowcount > 0

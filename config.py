@@ -59,3 +59,7 @@ IS_TEST_MODE = get_setting('TESTING', 'is_test_mode', False)
 TEST_NETWORK_NAME = get_setting('TESTING', 'test_network_name', 'TestNetwork')
 TEST_NETWORK_URL = get_setting('TESTING', 'test_network_url', 'https://example.com')
 DEFAULT_AUTONOMY_MODE = get_setting('SYSTEM', 'default_autonomy_mode', 'AUTOMATIC')
+
+YANDEX_GPT_API_KEY = get_setting('YANDEX_GPT', 'api_key', '')
+YANDEX_GPT_FOLDER_ID = get_setting('YANDEX_GPT', 'folder_id', '')
+YANDEX_GPT_PAID_ENABLED = get_setting('YANDEX_GPT', 'paid_enabled', False)

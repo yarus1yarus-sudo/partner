@@ -95,22 +95,25 @@ def build_plan_from_goal(goal_text: str) -> Tuple[str, List[Dict[str, Any]]]:
             })
             summary_parts.append(f"восстановление товара {offer_id[:8]}...")
 
-    # 3. Добавление товара
-    elif any(w in low for w in ("товар", "продукт", "item", "добавь товар", "сохрани товар")):
-        price_patterns = [r'(\d+(?:[\.,]\d+)?)\s*руб', r'цена\s+(\d+)', r'price\s+(\d+)']
+    # 3. Добавление или обновление товара
+    elif any(w in low for w in
+             ("товар", "продукт", "item", "добавь товар", "сохрани товар", "обнови товар", "измени цену",
+              "новая цена")) and not any(
+            w in low for w in ("пост", "публикац", "опубликуй", "напиши", "сделай рекламу")):
+        price_patterns = [r'(\d+(?:[.,]\d+)?)\s*руб', r'цена\s+(\d+)', r'price\s+(\d+)']
         price_rub = _parse_number_from_text(raw, price_patterns) or 0
 
         days_patterns = [r'доставк(?:а|е)\s+(\d+)\s+дн', r'(\d+)\s+дн.*доставк', r'delivery\s+(\d+)']
         delivery_days = _parse_number_from_text(raw, days_patterns) or 30
 
-        url_match = re.search(r'(https?://[^\s]+)', raw)
+        # ИСПРАВЛЕНО: берет всю ссылку, игнорируя только запятые, двоеточия и кавычки в конце
+        url_match = re.search(r'(https?://[^\s,;:"]+)', raw)
         official_url = url_match.group(1) if url_match else ""
 
         words = [w for w in raw.split() if len(w) > 2 and not any(c.isdigit() for c in w)]
         exclude_words = {"товар", "продукт", "цена", "руб", "рублей", "доставка", "дней", "ссылка", "url", "http",
-                         "https", "добавь", "сохрани"}
+                         "https", "добавь", "сохрани", "обнови", "измени", "новая"}
         title_words = [w for w in words if w.lower().strip(",.!?'«»") not in exclude_words]
-
         title_guess = " ".join(title_words[:5]) or "Товар без названия"
 
         payload = {
@@ -125,7 +128,8 @@ def build_plan_from_goal(goal_text: str) -> Tuple[str, List[Dict[str, Any]]]:
             "payload": payload,
             "is_mutating": 1
         })
-        summary_parts.append(f"добавление товара '{title_guess}' (цена {price_rub}, доставка {int(delivery_days)} дн.)")
+        summary_parts.append(
+            f"добавление/обновление товара '{title_guess}' (цена {price_rub}, доставка {int(delivery_days)} дн.)")
 
     # 4. Публикация поста
     elif any(w in low for w in ("пост", "публикац", "опубликуй", "напиши пост", "сделай рекламу")):

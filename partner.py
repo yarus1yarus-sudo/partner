@@ -98,6 +98,45 @@ def main() -> None:
             print("[ПАРТНЁР] Работа завершена.")
             break
 
+        # --- НОВЫЕ КОМАНДЫ УПРАВЛЕНИЯ ОДОБРЕНИЕМ ---
+        cmd_lower = goal.lower()
+
+        if cmd_lower in ("ожидание", "pending", "одобрения"):
+            from core.task_queue import get_pending_tasks
+            pending = get_pending_tasks(DB_PATH, workspace_id)
+            if not pending:
+                print("[ПАРТНЁР] Нет задач, ожидающих одобрения.")
+            else:
+                print("\n[ПАРТНЁР | ОЖИДАЮТ ОДОБРЕНИЯ]:")
+                for p in pending:
+                    print(f"  - ID: {p['task_id']} | Операция: {p['operation_type']} | Данные: {p['payload']}")
+            continue
+
+        if cmd_lower.startswith("одобри ") or cmd_lower.startswith("approve "):
+            from core.task_queue import approve_task
+            parts = cmd_lower.split()
+            if len(parts) >= 2:
+                tid = parts[1]
+                if approve_task(DB_PATH, tid, creator_id):
+                    print(f"[ПАРТНЁР] Задача {tid} одобрена и поставлена в очередь на выполнение.")
+                    # Опционально: можно сразу вызвать run_loop_with_ctrl_c для немедленного выполнения
+                else:
+                    print(f"[ПАРТНЁР] Задача {tid} не найдена или уже обработана.")
+            continue
+
+        if cmd_lower.startswith("отклони ") or cmd_lower.startswith("reject "):
+            from core.task_queue import reject_task
+            parts = goal.split(maxsplit=1)  # используем goal, чтобы сохранить регистр причины, если она есть
+            cmd_parts = parts[0].lower().split()
+            tid = cmd_parts[1] if len(cmd_parts) > 1 else ""
+            reason = parts[1].strip() if len(parts) > 1 else "Отклонено пользователем"
+
+            if tid and reject_task(DB_PATH, tid, creator_id, reason):
+                print(f"[ПАРТНЁР] Задача {tid} отклонена. Причина: {reason}")
+            else:
+                print(f"[ПАРТНЁР] Задача {tid} не найдена или уже обработана.")
+            continue
+        # ---------------------------------------------Добавление товара
 
 
         plan_desc, steps = build_plan_from_goal(goal)

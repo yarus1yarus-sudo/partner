@@ -6,6 +6,7 @@ import sqlite3
 from typing import Any
 from urllib.parse import urlparse
 import uuid
+import requests
 
 from storage.database import get_connection, init_db, utc_now, write_audit_event
 
@@ -839,23 +840,69 @@ def generate_marketing_report(db_path: str | Path, *, workspace_id: int) -> dict
 
 
 def call_yandex_gpt_safe(
-    *,
-    prompt: str,
-    api_key: str | None,
-    folder_id: str | None,
-    paid_mode_enabled: bool,
-    tariff_approved: bool = False,
+        *,
+        prompt: str,
+        api_key: str | None = None,
+        folder_id: str | None = None,
+        paid_mode_enabled: bool = False,
+        tariff_approved: bool = False,
 ) -> dict[str, Any]:
     """
-    Проверяет доступы, платный режим и тариф Яндекс GPT.
-    Не имитирует успешный ответ API, пока сетевой клиент Яндекс GPT не подключён.
+    Безопасный вызов Yandex GPT.
+    Строго проверяет конфигурацию. Не имитирует успешный ответ (ТЗ п. 16.11).
     """
-    if not str(api_key or "").strip() or not str(folder_id or "").strip():
-        return {"ok": False, "blocked": True, "implemented": False, "reason": "Отсутствуют ключи или folder_id Яндекс GPT"}
-    if not paid_mode_enabled:
-        return {"ok": False, "blocked": True, "implemented": False, "reason": "Платный режим выключен"}
-    if not tariff_approved:
-        return {"ok": False, "blocked": True, "implemented": False, "reason": "Тариф Яндекс GPT не подтверждён"}
+    from config import YANDEX_GPT_API_KEY, YANDEX_GPT_FOLDER_ID, YANDEX_GPT_PAID_ENABLED
+
+    actual_api_key = (api_key or YANDEX_GPT_API_KEY or "").strip()
+    actual_folder_id = (folder_id or YANDEX_GPT_FOLDER_ID or "").strip()
+    is_paid_enabled = paid_mode_enabled or YANDEX_GPT_PAID_ENABLED
+
+    if not actual_api_key or not actual_folder_id:
+        return {"ok": False, "blocked": True, "implemented": True,
+                "reason": "Отсутствуют YANDEX_GPT_API_KEY или YANDEX_GPT_FOLDER_ID в config.ini"}
+
+    if not is_paid_enabled:
+        return {"ok": False, "blocked": True, "implemented": True,
+                "reason": "Платный режим Yandex GPT выключен в config.ini (paid_enabled=false)."}
+
+    url = "https://llm.api.cloud.yandex.net/foundationModels/v1/completion"
+    headers = {
+        "Authorization": f"Api-Key {actual_api_key}",
+        "x-folder-id": actual_folder_id,
+        "Content-Type": "application/json"
+    }
+    payload = {
+        "modelUri": f"gpt://{actual_folder_id}/yandexgpt/latest",
+        "completionOptions": {
+            "stream": False,
+            "temperature": 0.3,
+            "maxTokens": "500"
+        },
+        "messages": [
+            {"role": "system",
+             "text": "Ты помощник для создания коротких, честных текстов для партнёрского маркетинга. Не выдумывай факты."},
+            {"role": "user", "text": prompt}
+        ]
+    }
+
+    try:
+        response = requests.post(url, headers=headers, json=payload, timeout=15)
+        response.raise_for_status()
+        data = response.json()
+
+        text = data.get("result", {}).get("alternatives", [{}])[0].get("message", {}).get("text", "")
+        if not text:
+            return {"ok": False, "blocked": True, "implemented": True, "reason": "API вернул пустой ответ"}
+
+        return {"ok": True, "blocked": False, "implemented": True, "text": text, "provider": "yandex_gpt"}
+
+    except requests.exceptions.HTTPError as e:
+        return {"ok": False, "blocked": True, "implemented": True,
+                "reason": f"Ошибка API Яндекс GPT: {e.response.status_code}"}
+    except requests.exceptions.RequestException as e:
+        return {"ok": False, "blocked": True, "implemented": True, "reason": f"Сетевая ошибка: {str(e)}"}
+    except Exception as e:
+        return {"ok": False, "blocked": True, "implemented": True, "reason": f"Неизвестная ошибка: {str(e)}"}
 
     return {
         "ok": False,
