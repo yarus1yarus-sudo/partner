@@ -1,15 +1,16 @@
-# handlers/__init__.py
-from typing import Callable, Dict, Any
+﻿# handlers/__init__.py
+from typing import Dict, Callable, Any
 
 # Системные
 from handlers.system import handle_health_check, handle_queue_stats, handle_storage_stats
 
-# Маркетинговые (используют core.partner_marketing)
+# Маркетинговые
 from handlers.marketing import (
     handle_register_network,
     handle_add_product,
     handle_publish_post,
-    handle_get_catalog_report
+    handle_get_catalog_report,
+    handle_restore_offer  # <--- Не забудь добавить этот импорт!
 )
 
 
@@ -33,6 +34,9 @@ def build_handlers() -> Dict[str, Callable[..., Any]]:
         # --- Публикации ---
         "create_marketing_post": handle_publish_post,  # Теперь этот ключ работает правильно!
         "publish_post": handle_publish_post,  # Алиас для удобства
+
+        # --- Восстановление ---
+        "restore_offer": handle_restore_offer,  # Новый обработчик
     }
 
     print(f"[HANDLERS] Загружено обработчиков: {len(registry)}")

@@ -1,7 +1,8 @@
-# handlers/marketing.py
-import json
+﻿import json
 from typing import Dict, Any
 from pathlib import Path
+
+from storage.database import get_connection, write_audit_event, utc_now
 
 from config import DB_PATH
 from core.task_queue import TaskRecord
@@ -9,7 +10,6 @@ from core import partner_marketing as pm
 
 
 def _get_workspace_id(task: TaskRecord) -> int:
-    """Безопасное получение ID рабочего пространства из задачи."""
     wid = task.workspace_id
     if isinstance(wid, tuple):
         return int(wid[0])
@@ -17,10 +17,6 @@ def _get_workspace_id(task: TaskRecord) -> int:
 
 
 def handle_register_network(task: TaskRecord) -> Dict[str, Any]:
-    """
-    Регистрирует новую партнерскую сеть.
-    Payload: {"name": "...", "official_url": "..."}
-    """
     payload = task.payload or {}
     ws_id = _get_workspace_id(task)
 
@@ -46,26 +42,14 @@ def handle_register_network(task: TaskRecord) -> Dict[str, Any]:
 
 def handle_add_product(task: TaskRecord) -> Dict[str, Any]:
     """
-    Добавляет или обновляет товар в каталоге.
-    Использует логику upsert_partner_offer (с проверкой доставки >14дн и скачка цены >15%).
-
-    Payload должен содержать:
-    - network_id (или title+url для поиска/создания)
-    - title
-    - price_rub
-    - delivery_days_rf
-    - official_url
+    Добавляет или ОБНОВЛЯЕТ товар в каталоге.
+    Ищет существующий товар по official_url внутри workspace.
     """
     payload = task.payload or {}
     ws_id = _get_workspace_id(task)
 
-    # Если network_id не передан, попробуем найти по названию сети в payload
-    # Но лучше требовать network_id. Для MVP сделаем так: если есть network_name, регистрируем как новую сеть?
-    # Нет, давайте требовать network_id или искать последнюю сеть пользователя.
-
     network_id = payload.get("network_id")
     if not network_id:
-        # Временный костыль: берем первую сеть пользователя, если их несколько - ошибка
         from storage.database import get_connection
         conn = get_connection(DB_PATH)
         try:
@@ -74,7 +58,7 @@ def handle_add_product(task: TaskRecord) -> Dict[str, Any]:
             if row:
                 network_id = row["network_id"]
             else:
-                raise ValueError("Нет зарегистрированных сетей. Сначала выполните register_network.")
+                raise ValueError("Нет зарегистрированных сетей.")
         finally:
             conn.close()
 
@@ -83,46 +67,62 @@ def handle_add_product(task: TaskRecord) -> Dict[str, Any]:
     if missing:
         raise ValueError(f"Отсутствуют поля в payload: {missing}")
 
+    # --- ПОИСК СУЩЕСТВУЮЩЕГО ТОВАРА ПО URL ---
+    existing_offer_id = None
+    from storage.database import get_connection
+    conn = get_connection(DB_PATH)
+    try:
+        target_url = str(payload["official_url"]).strip()
+        # Ищем точное совпадение URL в текущем рабочем пространстве
+        row = conn.execute(
+            "SELECT offer_id FROM partner_offers WHERE workspace_id = ? AND official_url = ?",
+            (ws_id, target_url)
+        ).fetchone()
+        if row:
+            existing_offer_id = row["offer_id"]
+    except Exception as e:
+        print(f"[ERROR] Ошибка поиска товара: {e}")
+    finally:
+        conn.close()
+
+    # Вызываем upsert с передачей existing_offer_id (может быть None)
     result = pm.upsert_partner_offer(
         db_path=DB_PATH,
         workspace_id=ws_id,
         network_id=network_id,
         title=payload["title"],
-        official_url=payload["official_url"],
+        official_url=target_url,
         price_rub=payload["price_rub"],
         delivery_days_rf=int(payload["delivery_days_rf"]),
         promo_text=payload.get("promo_text"),
         discount_text=payload.get("discount_text"),
         stock_status=payload.get("stock_status"),
         delivery_info=payload.get("delivery_info"),
-        actor_id=task.owner_id
+        actor_id=task.owner_id,
+        offer_id=existing_offer_id
     )
 
     msg = f"Товар '{result['title']}' сохранен."
+    if existing_offer_id:
+        msg += " (Обновление)"
+    else:
+        msg += " (Новый)"
+
     if result.get("extended_delivery_rf"):
-        msg += " ⚠️ Внимание: доставка более 14 дней (помечено)."
+        msg += " ⚠️ Внимание: доставка более 14 дней."
     if result.get("price_increase_over_15pct"):
         msg += " 🛑 Продвижение остановлено: рост цены > 15%."
 
     return {
         "status": "SUCCESS",
         "offer_id": result["offer_id"],
+        "is_update": bool(existing_offer_id),
         "details": result,
         "message": msg
     }
 
 
 def handle_publish_post(task: TaskRecord) -> Dict[str, Any]:
-    """
-    Публикует рекламный пост по товару.
-    Автоматически связывает с предыдущими постами этого товара.
-
-    Payload:
-    - offer_id (ID товара из partner_offers)
-    - channel (название площадки, например "telegram")
-    - external_url (ссылка на созданный пост на площадке)
-    - note_text (дополнительный комментарий)
-    """
     payload = task.payload or {}
     ws_id = _get_workspace_id(task)
 
@@ -134,7 +134,7 @@ def handle_publish_post(task: TaskRecord) -> Dict[str, Any]:
     if not offer_id:
         raise ValueError("Не указан offer_id для публикации")
     if not external_url:
-        raise ValueError("Не указан external_url (ссылка на пост)")
+        raise ValueError("Не указан external_url")
 
     result = pm.publish_partner_offer(
         db_path=DB_PATH,
@@ -142,8 +142,8 @@ def handle_publish_post(task: TaskRecord) -> Dict[str, Any]:
         offer_id=offer_id,
         channel=channel,
         external_url=external_url,
-        previous_publication_id=payload.get("previous_publication_id"),  # Можно передать вручную, иначе авто-подбор
-        diff_summary=payload.get("diff_summary"),  # Можно передать готовый текст изменений
+        previous_publication_id=payload.get("previous_publication_id"),
+        diff_summary=payload.get("diff_summary"),
         note_text=note_text,
         actor_id=task.owner_id
     )
@@ -158,9 +158,6 @@ def handle_publish_post(task: TaskRecord) -> Dict[str, Any]:
 
 
 def handle_get_catalog_report(task: TaskRecord) -> Dict[str, Any]:
-    """
-    Возвращает сводку по каталогу товаров пользователя.
-    """
     ws_id = _get_workspace_id(task)
     report = pm.generate_marketing_report(db_path=DB_PATH, workspace_id=ws_id)
 
@@ -179,3 +176,70 @@ def handle_get_catalog_report(task: TaskRecord) -> Dict[str, Any]:
         "summary": "\n".join(lines),
         "data": report
     }
+
+
+def handle_restore_offer(task: TaskRecord) -> Dict[str, Any]:
+    """
+    Восстанавливает товар из внутреннего архива (ARCHIVED_INTERNAL) в активный статус (ACTIVE).
+    """
+    payload = task.payload or {}
+    ws_id = _get_workspace_id(task)
+
+    offer_id = payload.get("offer_id")
+    if not offer_id:
+        raise ValueError("Не указан offer_id для восстановления")
+
+    conn = get_connection(DB_PATH)
+    try:
+        # Проверяем, что товар существует и принадлежит этому workspace
+        row = conn.execute(
+            "SELECT status, price_rub FROM partner_offers WHERE offer_id = ? AND workspace_id = ?",
+            (offer_id, ws_id)
+        ).fetchone()
+
+        if row is None:
+            raise ValueError(f"Товар {offer_id} не найден в рабочем пространстве {ws_id}")
+
+        current_status = row["status"]
+        if current_status != 'ARCHIVED_INTERNAL':
+            return {
+                "status": "INFO",
+                "message": f"Товар {offer_id} уже имеет статус {current_status}. Восстановление не требуется.",
+                "is_restored": False
+            }
+
+        # Меняем статус на ACTIVE и сбрасываем причину архивации
+        now_str = utc_now()  # Используем глобально импортированную функцию
+
+        conn.execute(
+            """
+            UPDATE partner_offers 
+            SET status = 'ACTIVE', 
+                promotion_active = 1, 
+                archive_reason = NULL, 
+                updated_at = ? 
+            WHERE offer_id = ? AND workspace_id = ?
+            """,
+            (now_str, offer_id, ws_id)
+        )
+        conn.commit()
+
+        # Пишем аудит
+        write_audit_event(
+            DB_PATH,
+            event_type="partner_offer_restore",
+            decision="RESTORED",
+            details={"offer_id": offer_id, "previous_status": "ARCHIVED_INTERNAL"},
+            actor_id=task.owner_id,
+            workspace_id=ws_id,
+            operation_type="restore_offer"
+        )
+
+        return {
+            "status": "SUCCESS",
+            "offer_id": offer_id,
+            "message": f"Товар {offer_id} успешно восстановлен и снова доступен для продвижения.",
+            "is_restored": True
+        }
+    finally:
+        conn.close()

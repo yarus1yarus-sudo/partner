@@ -10,6 +10,7 @@ from runner_loop import run_loop_with_ctrl_c
 from security.permissions import AutonomyMode, normalize_mode
 from storage.database import ensure_initial_creator_workspace, get_workspace_context
 from core.partner_marketing import init_marketing_tables
+from config import DEFAULT_AUTONOMY_MODE, IS_TEST_MODE
 
 
 DB_PATH = Path("data/partner.db")
@@ -65,7 +66,12 @@ def main() -> None:
     print("[STARTUP] Таблицы маркетинга инициализированы.")
     creator_id, workspace_id = ensure_initial_creator_workspace(DB_PATH)
     ws_ctx = get_workspace_context(DB_PATH, workspace_id) or {}
-    mode_str = ws_ctx.get("autonomy_mode") or normalize_mode("APPROVAL").value
+    db_mode = ws_ctx.get("autonomy_mode")
+    final_mode = db_mode if db_mode else DEFAULT_AUTONOMY_MODE
+    mode_str = normalize_mode(final_mode).value
+
+    if IS_TEST_MODE:
+        print("[STARTUP] ⚠️ ВКЛЮЧЕН ТЕСТОВЫЙ РЕЖИМ (из config.ini)")
     if mode_str == "DISABLED":
         mode_str = AutonomyMode.APPROVAL.value
 
@@ -91,6 +97,8 @@ def main() -> None:
         if goal.lower() in ("выход", "exit", "quit", "q"):
             print("[ПАРТНЁР] Работа завершена.")
             break
+
+
 
         plan_desc, steps = build_plan_from_goal(goal)
         print(f"\n[ПАРТНЁР | ПЛАН] {plan_desc}")

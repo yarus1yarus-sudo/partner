@@ -23,11 +23,13 @@ from storage.database import ensure_initial_creator_workspace, get_connection, i
 
 
 def collect_dashboard_state(db_path: Path, workspace_id: int) -> dict[str, Any]:
+    """???????? ?????? ????????? ???????? ???????? ?? ?.14."""
     init_db(db_path)
     init_task_queue(db_path)
     init_governance_tables(db_path)
     init_access_control_tables(db_path)
     init_marketing_tables(db_path)
+    
     acc = ensure_financial_account(db_path, workspace_id=workspace_id)
     mkt_report = generate_marketing_report(db_path, workspace_id=workspace_id)
 
@@ -36,6 +38,7 @@ def collect_dashboard_state(db_path: Path, workspace_id: int) -> dict[str, Any]:
             "SELECT id, title, autonomy_mode, paid_mode_enabled FROM workspaces WHERE id = ?",
             (int(workspace_id),),
         ).fetchone()
+        
         tasks = [
             dict(r)
             for r in conn.execute(
@@ -49,6 +52,7 @@ def collect_dashboard_state(db_path: Path, workspace_id: int) -> dict[str, Any]:
                 (int(workspace_id),),
             ).fetchall()
         ]
+        
         approvals = [
             dict(r)
             for r in conn.execute(
@@ -62,6 +66,7 @@ def collect_dashboard_state(db_path: Path, workspace_id: int) -> dict[str, Any]:
                 (int(workspace_id),),
             ).fetchall()
         ]
+        
         manuals = [
             dict(r)
             for r in conn.execute(
@@ -75,6 +80,7 @@ def collect_dashboard_state(db_path: Path, workspace_id: int) -> dict[str, Any]:
                 (int(workspace_id),),
             ).fetchall()
         ]
+        
         modules = [
             dict(r)
             for r in conn.execute(
@@ -87,6 +93,7 @@ def collect_dashboard_state(db_path: Path, workspace_id: int) -> dict[str, Any]:
                 (int(workspace_id),),
             ).fetchall()
         ]
+        
         audit = [
             dict(r)
             for r in conn.execute(
@@ -101,15 +108,25 @@ def collect_dashboard_state(db_path: Path, workspace_id: int) -> dict[str, Any]:
             ).fetchall()
         ]
 
+        # ?????? ???????? (discovered_networks)
+        discovered = []
+        try:
+            rows_disc = conn.execute("""
+                SELECT id, network_title, official_url, source_name, 
+                       commission_model, rf_support_status, api_available, connection_status
+                FROM discovered_networks
+                WHERE workspace_id = ? AND connection_status IN ('DISCOVERED', 'MANUAL_REQUIRED', 'FAILED')
+                ORDER BY research_date DESC
+            """, (int(workspace_id),)).fetchall()
+            
+            for r in rows_disc:
+                discovered.append(dict(r))
+        except Exception as e:
+            print(f"[WARN] ?????? ?????? discovered_networks: {e}")
+            discovered = []
+
     return {
-        "workspace": dict(ws)
-        if ws
-        else {
-            "id": workspace_id,
-            "title": "Пространство",
-            "autonomy_mode": "APPROVAL",
-            "paid_mode_enabled": 0,
-        },
+        "workspace": dict(ws) if ws else {"id": workspace_id, "title": "????????????", "autonomy_mode": "APPROVAL", "paid_mode_enabled": 0},
         "finance": {
             "currency": acc.currency,
             "paid_mode_enabled": acc.paid_mode_enabled,
@@ -125,272 +142,391 @@ def collect_dashboard_state(db_path: Path, workspace_id: int) -> dict[str, Any]:
         "approvals": approvals,
         "manuals": manuals,
         "audit": audit,
+        "discovered_networks": discovered,
     }
 
 
 def render_html_page(workspace_id: int) -> str:
-    return f"""<!doctype html>
+    """?????????? ?????? HTML ????????? ???????? ?? ?.14."""
+    html_template = """<!doctype html>
 <html lang="ru">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>ПАРТНЁР — Панель управления</title>
+  <title>??????? ? ??????????? ???-?????????</title>
   <style>
-    :root {{
-      --bg: #121417;
-      --panel: #1a1d22;
-      --panel-2: #22262d;
-      --text: #e6e9ef;
-      --muted: #9aa3b2;
-      --border: #2e343e;
-      --accent: #4f8cff;
-    }}
-    * {{ box-sizing: border-box; }}
-    body {{
-      margin: 0;
-      font-family: Segoe UI, Roboto, Arial, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-    }}
-    header {{
-      background: var(--panel);
-      border-bottom: 1px solid var(--border);
-      padding: 16px 24px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }}
-    h1 {{ margin: 0; font-size: 18px; font-weight: 600; }}
-    .sub {{ color: var(--muted); font-size: 13px; }}
-    main {{ max-width: 1280px; margin: 20px auto; padding: 0 20px; display: grid; gap: 16px; }}
-    .grid-3 {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }}
-    .grid-2 {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }}
-    .card {{
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 16px;
-    }}
-    .card h2 {{ margin: 0 0 12px; font-size: 15px; }}
-    .metric-val {{ font-size: 20px; font-weight: 700; margin-top: 4px; }}
-    table {{ width: 100%; border-collapse: collapse; font-size: 13px; }}
-    th, td {{ text-align: left; padding: 8px; border-bottom: 1px solid var(--border); }}
-    th {{ color: var(--muted); font-weight: 600; }}
-    input, select, button {{
-      background: var(--panel-2);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 8px 10px;
-      font-size: 13px;
-    }}
-    button {{ background: var(--accent); border-color: var(--accent); color: #fff; cursor: pointer; font-weight: 600; }}
-    .row {{ display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }}
-    details {{ background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; margin-bottom: 8px; }}
-    summary {{ cursor: pointer; font-weight: 600; }}
+    :root { --bg: #121417; --panel: #1a1d22; --panel-2: #22262d; --text: #e6e9ef; --muted: #9aa3b2; --border: #2e343e; --accent: #4f8cff; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: Segoe UI, Roboto, Arial, sans-serif; background: var(--bg); color: var(--text); }
+    header { background: var(--panel); border-bottom: 1px solid var(--border); padding: 16px 24px; display: flex; justify-content: space-between; align-items: center; }
+    h1 { margin: 0; font-size: 18px; font-weight: 600; }
+    .sub { color: var(--muted); font-size: 13px; }
+    main { max-width: 1280px; margin: 20px auto; padding: 0 20px; display: grid; gap: 16px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 16px; }
+    .card h2 { margin: 0 0 12px; font-size: 15px; }
+    .metric-val { font-size: 20px; font-weight: 700; margin-top: 4px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+    input, select, button {
+      background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; font-size: 13px;
+    }
+    button { background: var(--accent); border-color: var(--accent); color: #fff; cursor: pointer; font-weight: 600; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+    details { background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; margin-bottom: 8px; }
+    summary { cursor: pointer; font-weight: 600; }
+    .badge { padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: bold; }
+    .badge-active { background: #2ecc71; color: #fff; }
+    .badge-archive { background: #e74c3c; color: #fff; }
+    .badge-pending { background: #f39c12; color: #fff; }
+    .mode-switcher { background: var(--panel-2); padding: 10px; border-radius: 6px; margin-bottom: 10px; display: flex; align-items: center; gap: 10px; }
   </style>
 </head>
 <body>
   <header>
     <div>
-      <h1>ПАРТНЁР — Независимый веб-интерфейс</h1>
-      <div class="sub" id="wsInfo">Пространство #{workspace_id}</div>
+      <h1>??????? ? ??????????? ???-?????????</h1>
+      <div class="sub" id="wsInfo">???????????? #__WS_ID__</div>
     </div>
-    <button onclick="refreshState()">Обновить данные</button>
+    <button onclick="refreshState()">???????? ??????</button>
   </header>
   <main>
+    <!-- ??????? -->
     <section class="grid-3" id="financeCards"></section>
 
     <div class="grid-2">
       <section class="card">
-        <h2>Финансовый контур (RUB)</h2>
+        <h2>?????????? ?????? (RUB)</h2>
         <div class="row">
-          <label><input type="checkbox" id="paidModeChk" /> Платный режим</label>
-          <input id="topUpInput" placeholder="Пополнить (RUB)" style="width:130px;" />
-          <input id="limitInput" placeholder="Лимит бюджета (RUB)" style="width:150px;" />
-          <button onclick="saveFinance()">Сохранить</button>
+          <label><input type="checkbox" id="paidModeChk" /> ??????? ?????</label>
+          <input id="topUpInput" placeholder="????????? (RUB)" style="width:130px;" />
+          <input id="limitInput" placeholder="????? ??????? (RUB)" style="width:150px;" />
+          <button onclick="saveFinance()">?????????</button>
         </div>
         <div class="sub" id="financeMsg"></div>
       </section>
 
       <section class="card">
-        <h2>Партнёрский маркетинг (РФ, до 14 дней)</h2>
+        <h2>??????????? ????????? (??, ?? 14 ????)</h2>
         <div class="row">
-          <input id="netNameInput" placeholder="Сеть (например: ПартнёрСеть РФ)" />
+          <input id="netNameInput" placeholder="???? (????????: ??????????? ??)" />
           <input id="netUrlInput" placeholder="https://example.ru" />
-          <button onclick="addNetwork()">Добавить сеть</button>
+          <button onclick="addNetwork()">???????? ????</button>
         </div>
         <div class="sub" id="mktSummary"></div>
         <div class="sub" id="mktMsg" style="margin-top:4px;"></div>
       </section>
     </div>
 
+    <!-- ???????? ?????? (?.7 ??) -->
     <section class="card">
-      <h2>Постановка задачи в очередь</h2>
+      <h2>?? ???????? ?????? (?????????? ????? ?????????)</h2>
+      
+      <div class="mode-switcher">
+        <label style="font-weight:bold;">????? ???????????:</label>
+        <select id="globalConnectMode" onchange="updateGlobalMode(this.value)">
+          <option value="AUTO">?? ?????????????? (????? ?????? ???)</option>
+          <option value="MANUAL">? ?????? (? ?????, ????? ????????)</option>
+        </select>
+        <span class="sub" id="modeHint">????????? ????? ?????????? ??? ????????? ??????? "??????????".</span>
+      </div>
+
+      <div class="row" style="margin-bottom: 10px;">
+        <button onclick="runScoutDiscovery()" style="background:#2ecc71; border-color:#2ecc71;">?? ????????? ????? ????? ?????</button>
+        <span class="sub" id="scoutStatus"></span>
+      </div>
+      
+      <table>
+        <thead><tr><th>???????? ????</th><th>???????? / ???????</th><th>??????</th><th>????????</th></tr></thead>
+        <tbody id="discoveredBody"></tbody>
+      </table>
+      <div class="sub" id="scoutEmptyMsg" style="display:none; margin-top:10px;">?????? ????. ??????? "????????? ?????".</div>
+    </section>
+
+    <!-- ?????? -->
+    <section class="card">
+      <h2>?????????? ?????? ? ???????</h2>
       <div class="row">
-        <input id="opInput" placeholder="Операция (например: ping)" value="ping" />
-        <input id="payloadInput" placeholder='Параметры JSON' value='{{"hello":"web"}}' style="min-width:240px;" />
-        <button onclick="sendTask()">Отправить задачу</button>
+        <input id="opInput" placeholder="???????? (????????: ping)" value="ping" />
+        <input id="payloadInput" placeholder='????????? JSON' value='{"hello":"web"}' style="min-width:240px;" />
+        <button onclick="sendTask()">????????? ??????</button>
       </div>
       <div class="sub" id="actionMsg"></div>
     </section>
 
+    <!-- ?????? -->
     <section class="card">
-      <h2>Модули рабочего пространства</h2>
+      <h2>?????? ???????? ????????????</h2>
       <div class="row">
-        <input id="modNameInput" placeholder="Имя модуля (например: rf_catalog)" />
-        <button onclick="toggleModule(true)">Включить</button>
-        <button onclick="toggleModule(false)">Отключить</button>
+        <input id="modNameInput" placeholder="??? ?????? (????????: rf_catalog)" />
+        <button onclick="toggleModule(true)">????????</button>
+        <button onclick="toggleModule(false)">?????????</button>
       </div>
       <div id="modulesList" class="sub"></div>
     </section>
 
+    <!-- ????? -->
     <section class="card">
-      <h2>Группы прав администраторов (выборочное делегирование)</h2>
+      <h2>?????? ???? ??????????????? (?????????? ?????????????)</h2>
       <div id="permGroups"></div>
     </section>
 
+    <!-- ??????? ????? -->
     <section class="card">
-      <h2>Задачи рабочего пространства</h2>
+      <h2>?????? ???????? ????????????</h2>
       <table>
-        <thead><tr><th>ID задачи</th><th>Операция</th><th>Статус</th><th>Обновлено</th></tr></thead>
+        <thead><tr><th>ID ??????</th><th>????????</th><th>??????</th><th>?????????</th></tr></thead>
         <tbody id="tasksBody"></tbody>
       </table>
     </section>
 
+    <!-- ????? -->
     <section class="card">
-      <h2>Журнал аудита</h2>
+      <h2>?????? ??????</h2>
       <table>
-        <thead><tr><th>#</th><th>Событие</th><th>Операция</th><th>Решение</th><th>Время</th></tr></thead>
+        <thead><tr><th>#</th><th>???????</th><th>????????</th><th>???????</th><th>?????</th></tr></thead>
         <tbody id="auditBody"></tbody>
       </table>
     </section>
   </main>
 
   <script>
-    const WS_ID = {workspace_id};
-    const GROUP_LABELS = {{
-      users_and_admins: "Пользователи и администраторы",
-      workspaces_and_autonomy: "Пространства и автономность",
-      tasks_and_approvals: "Задачи и подтверждения",
-      finances_and_billing: "Финансы и тарифы",
-      modules_integrations_and_audit: "Модули, интеграции и аудит"
-    }};
+    const WS_ID = __WS_ID__;
+    let currentPreferredMode = 'AUTO';
+    const GROUP_LABELS = {
+      users_and_admins: "???????????? ? ??????????????",
+      workspaces_and_autonomy: "???????????? ? ????????????",
+      tasks_and_approvals: "?????? ? ?????????????",
+      finances_and_billing: "??????? ? ??????",
+      modules_integrations_and_audit: "??????, ?????????? ? ?????"
+    };
 
-    async function refreshState() {{
-      const res = await fetch(`/api/state?workspace_id=${{WS_ID}}`);
+    function updateGlobalMode(mode) {
+        currentPreferredMode = mode;
+        const hint = document.getElementById("modeHint");
+        if (mode === 'MANUAL') {
+            hint.textContent = "????? ????? ?????? ????????? ??????????.";
+            hint.style.color = "#f39c12";
+        } else {
+            hint.textContent = "????? ?????????? ?????????????????? ???.";
+            hint.style.color = "var(--muted)";
+        }
+    }
+
+    async function refreshState() {
+      const res = await fetch(/api/state?workspace_id=);
       const data = await res.json();
+      
       document.getElementById("wsInfo").textContent =
-        `Пространство #${{data.workspace.id}} — ${{data.workspace.title}} | Режим: ${{data.workspace.autonomy_mode}} | Платный режим: ${{data.finance.paid_mode_enabled ? "ВКЛ" : "ВЫКЛ"}}`;
+        ???????????? # ?  | ?????:  | ??????? ?????: ;
 
       document.getElementById("paidModeChk").checked = !!data.finance.paid_mode_enabled;
-      if (data.finance.budget_limit_rub !== null && data.finance.budget_limit_rub !== undefined) {{
+      if (data.finance.budget_limit_rub !== null && data.finance.budget_limit_rub !== undefined) {
         document.getElementById("limitInput").value = data.finance.budget_limit_rub;
-      }}
+      }
 
-      document.getElementById("financeCards").innerHTML = `
-        <div class="card"><div class="sub">Доступно</div><div class="metric-val">${{data.finance.available_rub}} RUB</div></div>
-        <div class="card"><div class="sub">Зарезервировано</div><div class="metric-val">${{data.finance.reserved_rub}} RUB</div></div>
-        <div class="card"><div class="sub">Израсходовано</div><div class="metric-val">${{data.finance.spent_rub}} RUB</div></div>
-      `;
+      document.getElementById("financeCards").innerHTML = 
+        <div class="card"><div class="sub">????????</div><div class="metric-val"> RUB</div></div>
+        <div class="card"><div class="sub">???????????????</div><div class="metric-val"> RUB</div></div>
+        <div class="card"><div class="sub">?????????????</div><div class="metric-val"> RUB</div></div>
+      ;
 
-      const m = data.marketing || {{}};
+      const m = data.marketing || {};
       document.getElementById("mktSummary").textContent =
-        `Сетей: ${{m.networks_count || 0}} | Товаров: ${{m.offers_count || 0}} (приоритетных <=5 дн.: ${{m.priority_offers_count || 0}}) | Публикаций: ${{m.publications_count || 0}} | Каталог: ${{m.catalog_total_rub || "0.00"}} RUB`;
+        ?????:  | ???????:  (???????????? <=5 ??.: ) | ??????????:  | ???????:  RUB;
 
       const mods = data.modules || [];
       document.getElementById("modulesList").textContent = mods.length
-        ? mods.map(x => `${{x.module_name}} (${{x.enabled ? "ВКЛ" : "ВЫКЛ"}})`).join(", ")
-        : "Модули ещё не зарегистрированы";
+        ? mods.map(x => ${x.module_name} ()).join(", ")
+        : "?????? ??? ?? ????????????????";
 
-      const groupsHtml = Object.entries(data.permission_groups || {{}}).map(([gKey, perms]) => {{
+      const groupsHtml = Object.entries(data.permission_groups || {}).map(([gKey, perms]) => {
         const label = GROUP_LABELS[gKey] || gKey;
-        const items = perms.map(p => `<li>${{p}}</li>`).join("");
-        return `<details><summary>${{label}}</summary><ul>${{items}}</ul></details>`;
-      }}).join("");
+        const items = perms.map(p => <li></li>).join("");
+        return <details><summary></summary><ul></ul></details>;
+      }).join("");
       document.getElementById("permGroups").innerHTML = groupsHtml;
 
-      document.getElementById("tasksBody").innerHTML = (data.tasks || []).map(t => `
-        <tr><td>${{t.task_id}}</td><td>${{t.operation_type}}</td><td>${{t.status}}</td><td>${{t.updated_at}}</td></tr>
-      `).join("") || `<tr><td colspan="4" class="sub">Задач пока нет</td></tr>`;
+      document.getElementById("tasksBody").innerHTML = (data.tasks || []).map(t => 
+        <tr><td></td><td></td><td></td><td></td></tr>
+      ).join("") || <tr><td colspan="4" class="sub">????? ???? ???</td></tr>;
 
-      document.getElementById("auditBody").innerHTML = (data.audit || []).map(a => `
-        <tr><td>${{a.id}}</td><td>${{a.event_type}}</td><td>${{a.operation_type || "-"}}</td><td>${{a.decision}}</td><td>${{a.created_at}}</td></tr>
-      `).join("") || `<tr><td colspan="5" class="sub">Записей аудита пока нет</td></tr>`;
-    }}
+      document.getElementById("auditBody").innerHTML = (data.audit || []).map(a => 
+        <tr><td></td><td></td><td></td><td></td><td></td></tr>
+      ).join("") || <tr><td colspan="5" class="sub">??????? ?????? ???? ???</td></tr>;
 
-    async function saveFinance() {{
+      // Discovered Networks Rendering
+      const discovered = data.discovered_networks || [];
+      const discBody = document.getElementById("discoveredBody");
+      const emptyMsg = document.getElementById("scoutEmptyMsg");
+      
+      if (discBody && emptyMsg) {
+          if (discovered.length === 0) {
+              discBody.innerHTML = "";
+              emptyMsg.style.display = "block";
+          } else {
+              emptyMsg.style.display = "none";
+              discBody.innerHTML = discovered.map(d => {
+                  let statusBadge = '';
+                  let actionBtn = '';
+                  
+                  if (d.connection_status === 'DISCOVERED') {
+                      statusBadge = '<span class="badge badge-pending">?? ??????????</span>';
+                      actionBtn = <button onclick="connectNetwork()" style="font-size:11px; padding:4px 8px;">?? ?????????? ()</button>;
+                  } else if (d.connection_status === 'MANUAL_REQUIRED') {
+                      statusBadge = '<span class="badge badge-warning">????? ??????</span>';
+                      actionBtn = <button onclick="showManualInstruction()" style="font-size:11px; padding:4px 8px; background:#f39c12;">?? ??????????</button>;
+                  } else if (d.connection_status === 'CONNECTED') {
+                      statusBadge = '<span class="badge badge-active">? ???????</span>';
+                      actionBtn = <span class="sub">??????</span>;
+                  } else {
+                      statusBadge = <span class="badge"></span>;
+                      actionBtn = <button onclick="connectNetwork()" style="font-size:11px; padding:4px 8px;">?? ?????????</button>;
+                  }
+
+                  return 
+                  <tr>
+                    <td><strong></strong><br><small class="sub"></small></td>
+                    <td><br><small class="sub"> | ??: </small></td>
+                    <td></td>
+                    <td></td>
+                  </tr>
+                ;
+              }).join("");
+          }
+      }
+    }
+
+    async function saveFinance() {
       const paid = document.getElementById("paidModeChk").checked;
       const topUpRaw = document.getElementById("topUpInput").value.trim();
       const limitRaw = document.getElementById("limitInput").value.trim();
-      const body = {{
+      const body = {
         workspace_id: WS_ID,
         paid_mode_enabled: paid,
         top_up_rub: topUpRaw ? topUpRaw : null,
         budget_limit_rub: limitRaw ? limitRaw : null
-      }};
-      const res = await fetch("/api/finance/configure", {{
+      };
+      const res = await fetch("/api/finance/configure", {
         method: "POST",
-        headers: {{ "Content-Type": "application/json" }},
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body)
-      }});
+      });
       const out = await res.json();
-      document.getElementById("financeMsg").textContent = out.ok ? "Финансовые настройки сохранены" : `Ошибка: ${{out.error}}`;
+      document.getElementById("financeMsg").textContent = out.ok ? "?????????? ????????? ?????????" : ??????: ;
       document.getElementById("topUpInput").value = "";
       refreshState();
-    }}
+    }
 
-    async function addNetwork() {{
+    async function addNetwork() {
       const name = document.getElementById("netNameInput").value.trim();
       const url = document.getElementById("netUrlInput").value.trim();
-      const res = await fetch("/api/marketing/network", {{
+      const res = await fetch("/api/marketing/network", {
         method: "POST",
-        headers: {{ "Content-Type": "application/json" }},
-        body: JSON.stringify({{ workspace_id: WS_ID, name, official_url: url }})
-      }});
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ workspace_id: WS_ID, name, official_url: url })
+      });
       const out = await res.json();
-      document.getElementById("mktMsg").textContent = out.ok ? `Сеть добавлена: ${{out.name}}` : `Ошибка: ${{out.error}}`;
+      document.getElementById("mktMsg").textContent = out.ok ? ???? ?????????:  : ??????: ;
       refreshState();
-    }}
+    }
 
-    async function toggleModule(enabled) {{
+    async function toggleModule(enabled) {
       const module_name = document.getElementById("modNameInput").value.trim();
-      const res = await fetch("/api/modules/toggle", {{
+      const res = await fetch("/api/modules/toggle", {
         method: "POST",
-        headers: {{ "Content-Type": "application/json" }},
-        body: JSON.stringify({{ workspace_id: WS_ID, module_name, enabled }})
-      }});
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ workspace_id: WS_ID, module_name, enabled })
+      });
       const out = await res.json();
-      if (!out.ok) alert(`Ошибка: ${{out.error}}`);
+      if (!out.ok) alert(??????: );
       refreshState();
-    }}
+    }
 
-    async function sendTask() {{
+    async function sendTask() {
       const op = document.getElementById("opInput").value.trim();
-      let payloadObj = {{}};
-      try {{
-        payloadObj = JSON.parse(document.getElementById("payloadInput").value || "{{}}");
-      }} catch (e) {{
-        document.getElementById("actionMsg").textContent = "Ошибка в JSON параметров";
+      let payloadObj = {};
+      try {
+        payloadObj = JSON.parse(document.getElementById("payloadInput").value || "{}");
+      } catch (e) {
+        document.getElementById("actionMsg").textContent = "?????? ? JSON ??????????";
         return;
-      }}
-      const res = await fetch("/api/enqueue", {{
+      }
+      const res = await fetch("/api/enqueue", {
         method: "POST",
-        headers: {{ "Content-Type": "application/json" }},
-        body: JSON.stringify({{ workspace_id: WS_ID, operation_type: op, payload: payloadObj }})
-      }});
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ workspace_id: WS_ID, operation_type: op, payload: payloadObj })
+      });
       const out = await res.json();
       document.getElementById("actionMsg").textContent = out.ok
-        ? `Задача создана: ${{out.task_id}} (статус: ${{out.status}})`
-        : `Ошибка: ${{out.error}}`;
+        ? ?????? ???????:  (??????: )
+        : ??????: ;
       refreshState();
-    }}
+    }
+
+    async function runScoutDiscovery() {
+        document.getElementById("scoutStatus").textContent = "???????? ??????? ?? ?????...";
+        // ?????? ?????? ? ??????? ????. ???? ???? ???????? ?????.
+        const res = await fetch("/api/enqueue", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ 
+                workspace_id: WS_ID, 
+                operation_type: "run_scout_discovery", 
+                payload: { keywords: ["general"] },
+                is_mutating: true
+            })
+        });
+        
+        const out = await res.json();
+        if (out.ok) {
+            document.getElementById("scoutStatus").textContent = ?????? ?????? ???????: . ????? ?????????? ??????.;
+            setTimeout(refreshState, 5000); // ??????? ????? 5 ???
+        } else {
+            document.getElementById("scoutStatus").textContent = "?????? ?????????? ??????: " + out.error;
+        }
+    }
+
+    async function connectNetwork(id) {
+        document.getElementById("scoutStatus").textContent = "?????? ?? ???????????...";
+        // ?????? ?????? ? ??????? ????. ???? ???? ????? AUTO ??? MANUAL.
+        const res = await fetch("/api/enqueue", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ 
+                workspace_id: WS_ID, 
+                operation_type: "attempt_auto_connect", 
+                payload: { 
+                    network_id: id,
+                    preferred_mode: currentPreferredMode 
+                },
+                is_mutating: true
+            })
+        });
+        
+        const out = await res.json();
+        if (out.ok) {
+            alert(?????? ?? ??????????? ???????. ?????: );
+            setTimeout(refreshState, 2000);
+        } else {
+            alert("??????: " + out.error);
+        }
+    }
+
+    function showManualInstruction(id) {
+        alert("?????????? ?? ?????? ??????????? ???????? ? ??????? '?????? ??????' ??? ??????? ??????.");
+        // TODO: ??????????? ????????? ????????? ?????????? ?? backend (/api/manual_instruction?id=...)
+    }
 
     refreshState();
   </script>
 </body>
-</html>
-"""
+</html>"""
+    
+    final_html = html_template.replace("__WS_ID__", str(workspace_id))
+    return final_html
 
 
 def create_server(db_path: Path = DB_PATH, host: str = "127.0.0.1", port: int = 8765) -> tuple[ThreadingHTTPServer, int]:
@@ -401,6 +537,7 @@ def create_server(db_path: Path = DB_PATH, host: str = "127.0.0.1", port: int = 
             raw = json.dumps(body, ensure_ascii=False).encode("utf-8")
             self.send_response(code)
             self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
             self.wfile.write(raw)
@@ -425,7 +562,7 @@ def create_server(db_path: Path = DB_PATH, host: str = "127.0.0.1", port: int = 
             if parsed.path == "/api/state":
                 self._send_json(HTTPStatus.OK, collect_dashboard_state(db_path, ws_id))
                 return
-            self._send_json(HTTPStatus.NOT_FOUND, {"error": "Не найдено"})
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "?? ???????"})
 
         def do_POST(self) -> None:
             parsed = urlparse(self.path)
@@ -434,7 +571,7 @@ def create_server(db_path: Path = DB_PATH, host: str = "127.0.0.1", port: int = 
             try:
                 data = json.loads(body_raw.decode("utf-8") or "{}")
             except Exception:
-                self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Некорректный JSON"})
+                self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "???????????? JSON"})
                 return
 
             ws_id = int(data.get("workspace_id") or default_ws_id)
@@ -444,7 +581,7 @@ def create_server(db_path: Path = DB_PATH, host: str = "127.0.0.1", port: int = 
                     op_type = str(data.get("operation_type") or "").strip()
                     payload = data.get("payload") if isinstance(data.get("payload"), dict) else {}
                     if not op_type:
-                        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Не указан operation_type"})
+                        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "?? ?????? operation_type"})
                         return
                     rec = enqueue_task(
                         db_path,
@@ -506,11 +643,12 @@ def create_server(db_path: Path = DB_PATH, host: str = "127.0.0.1", port: int = 
                     )
                     self._send_json(HTTPStatus.OK, {"ok": True, **mod})
                     return
+                    
             except Exception as exc:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
                 return
 
-            self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "Не найдено"})
+            self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "?? ???????"})
 
         def log_message(self, format: str, *args: Any) -> None:
             return
@@ -521,11 +659,11 @@ def create_server(db_path: Path = DB_PATH, host: str = "127.0.0.1", port: int = 
 
 def main() -> None:
     server, actual_port = create_server(DB_PATH, host="127.0.0.1", port=8765)
-    print(f"[WEB] Веб-интерфейс запущен: http://127.0.0.1:{actual_port}/ (Ctrl + C для остановки)")
+    print(f"[WEB] ???-????????? ???????: http://127.0.0.1:{actual_port}/ (Ctrl + C ??? ?????????)")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("\n[WEB] Остановлен.")
+        print("\n[WEB] ??????????.")
     finally:
         server.server_close()
 
