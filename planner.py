@@ -37,8 +37,8 @@ def build_plan_from_goal(goal_text: str) -> Tuple[str, List[Dict[str, Any]]]:
     steps: List[Dict[str, Any]] = []
     summary_parts: List[str] = []
 
-    # Поиск партнёрок
-    if any(w in low for w in ("найди партнёрок", "поиска сетей", "разведка", "discover networks", "сканируй рынок")):
+    # Поиск партнёрок - разведка
+    if any(w in low for w in ("найди партнёрок", "поиска сетей", "разведка", "discover networks", "сканируй рынок", "найди партнёрские сети", "поиск сетей", "найти сети")):
         steps.append({
             "op": "run_scout_discovery",
             "payload": {"keywords": ["general"]},  # Можно передать конкретные категории
@@ -87,13 +87,12 @@ def build_plan_from_goal(goal_text: str) -> Tuple[str, List[Dict[str, Any]]]:
         if not offer_id:
             steps.append({"op": "health_check", "payload": {}, "is_mutating": 0})
             summary_parts.append("ошибка: не указан ID товара для восстановления")
+
         else:
-            steps.append({
-                "op": "restore_offer",
-                "payload": {"offer_id": offer_id},
-                "is_mutating": 1
-            })
-            summary_parts.append(f"восстановление товара {offer_id[:8]}...")
+            # Честное сообщение вместо создания задач без обработчиков (ТЗ 16.11, 16.12)
+            steps.append({"op": "health_check", "payload": {}, "is_mutating": 0})
+            summary_parts.append(f"команда не распознана: '{raw[:80]}'. Агент работает в штатном режиме.")
+
 
     # 3. Добавление или обновление товара
     elif any(w in low for w in
@@ -213,12 +212,14 @@ def build_plan_from_goal(goal_text: str) -> Tuple[str, List[Dict[str, Any]]]:
         steps.append({"op": "find_products", "payload": {}, "is_mutating": 0})
         summary_parts.append("генерация отчета по каталогу товаров")
 
+
     else:
-        steps.append({"op": "write_note", "payload": {"name": "goal_inbox", "content": f"Поставлена цель: {raw}"},
-                      "is_mutating": 1})
+
+        # Честное сообщение вместо создания задач без обработчиков (ТЗ 16.11, 16.12)
+
         steps.append({"op": "health_check", "payload": {}, "is_mutating": 0})
-        steps.append({"op": "export_digest", "payload": {"name": "agent_digest"}, "is_mutating": 1})
-        summary_parts.append("фиксация новой цели в памяти агента + диагностика и сводка")
+
+        summary_parts.append(f"команда не распознана: '{raw[:80]}'. Агент работает в штатном режиме.")
 
     plan_description = "; ".join(summary_parts)
     return plan_description, steps

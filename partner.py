@@ -2,7 +2,7 @@ from pathlib import Path
 import sqlite3
 from typing import Any, Dict, List
 
-from core.task_queue import enqueue_task, init_task_queue
+from task_queue import enqueue_task, init_task_queue
 from core.task_runner import init_db, startup_recovery
 from handlers import build_handlers
 from planner import build_plan_from_goal
@@ -102,7 +102,7 @@ def main() -> None:
         cmd_lower = goal.lower()
 
         if cmd_lower in ("ожидание", "pending", "одобрения"):
-            from core.task_queue import get_pending_tasks
+            from core import get_pending_tasks
             pending = get_pending_tasks(DB_PATH, workspace_id)
             if not pending:
                 print("[ПАРТНЁР] Нет задач, ожидающих одобрения.")
@@ -113,7 +113,7 @@ def main() -> None:
             continue
 
         if cmd_lower.startswith("одобри ") or cmd_lower.startswith("approve "):
-            from core.task_queue import approve_task
+            from core import approve_task
             parts = cmd_lower.split()
             if len(parts) >= 2:
                 tid = parts[1]
@@ -125,7 +125,7 @@ def main() -> None:
             continue
 
         if cmd_lower.startswith("отклони ") or cmd_lower.startswith("reject "):
-            from core.task_queue import reject_task
+            from core import reject_task
             parts = goal.split(maxsplit=1)  # используем goal, чтобы сохранить регистр причины, если она есть
             cmd_parts = parts[0].lower().split()
             tid = cmd_parts[1] if len(cmd_parts) > 1 else ""

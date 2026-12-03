@@ -1,5 +1,6 @@
 ﻿# handlers/__init__.py
 from typing import Dict, Callable, Any
+from handlers.scout_handlers import handle_run_scout_discovery, handle_list_discovered_networks
 
 # Системные
 from handlers.system import handle_health_check, handle_queue_stats, handle_storage_stats
@@ -12,6 +13,9 @@ from handlers.marketing import (
     handle_get_catalog_report,
     handle_restore_offer  # <--- Не забудь добавить этот импорт!
 )
+
+# Разведка партнёрских сетей
+from handlers.scout_handlers import handle_run_scout_discovery, handle_list_discovered_networks
 
 
 def build_handlers() -> Dict[str, Callable[..., Any]]:
@@ -36,7 +40,11 @@ def build_handlers() -> Dict[str, Callable[..., Any]]:
         "publish_post": handle_publish_post,  # Алиас для удобства
 
         # --- Восстановление ---
-        "restore_offer": handle_restore_offer,  # Новый обработчик
+        "restore_offer": handle_restore_offer,
+
+        # --- Разведка сетей ---
+        "run_scout_discovery": handle_run_scout_discovery,
+        "list_discovered_networks": handle_list_discovered_networks,
     }
 
     print(f"[HANDLERS] Загружено обработчиков: {len(registry)}")

@@ -1,7 +1,7 @@
 # core/autonomy.py
 from typing import Tuple, Optional
-from storage.models import Workspace, Task, AutonomyMode, TaskStatus
-from core.governance import GovernanceManager
+from storage.models import Workspace, Task, AutonomyMode
+from core import GovernanceManager
 
 
 class AutonomyDecisionMaker:

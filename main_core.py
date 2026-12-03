@@ -1,6 +1,5 @@
 # main_core.py
 from pathlib import Path
-import sys
 
 # Импорт рабочих модулей
 from core.task_queue import init_task_queue, recover_interrupted_tasks
@@ -8,7 +7,6 @@ from storage.database import ensure_initial_creator_workspace, get_workspace_con
 from handlers import build_handlers
 from planner import build_plan_from_goal
 from runner_loop import run_loop_with_ctrl_c
-from security.permissions import AutonomyMode, normalize_mode
 
 DB_PATH = Path("data/partner.db")
 

@@ -63,3 +63,7 @@ DEFAULT_AUTONOMY_MODE = get_setting('SYSTEM', 'default_autonomy_mode', 'AUTOMATI
 YANDEX_GPT_API_KEY = get_setting('YANDEX_GPT', 'api_key', '')
 YANDEX_GPT_FOLDER_ID = get_setting('YANDEX_GPT', 'folder_id', '')
 YANDEX_GPT_PAID_ENABLED = get_setting('YANDEX_GPT', 'paid_enabled', False)
+
+# --- Yandex Search API
+YANDEX_SEARCH_API_KEY = get_setting('YANDEX_SEARCH', 'api_key', '')
+YANDEX_SEARCH_USER_ID = get_setting('YANDEX_SEARCH', 'user_id', '')
