@@ -88,9 +88,13 @@ def build_plan_from_goal(goal_text: str) -> Tuple[str, List[Dict[str, Any]]]:
             steps.append({"op": "health_check", "payload": {}, "is_mutating": 0})
             summary_parts.append("ошибка: не указан ID товара для восстановления")
 
+
         else:
+
             # Честное сообщение вместо создания задач без обработчиков (ТЗ 16.11, 16.12)
+
             steps.append({"op": "health_check", "payload": {}, "is_mutating": 0})
+
             summary_parts.append(f"команда не распознана: '{raw[:80]}'. Агент работает в штатном режиме.")
 
 
