@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+
+{% block title %}Главная — ПАРТНЁР{% endblock %}
+
+{% block content %}
+<!-- Индикатор состояния агента (ТЗ 2.6) -->
+<div id="agent-status" class="agent-status status-yellow">
+    <div class="status-title" id="status-title">Загрузка...</div>
+    <div class="status-detail" id="status-detail">Получение данных...</div>
+</div>
+
+<!-- Краткая сводка -->
+<div class="summary-grid">
+    <div class="summary-item">
+        <div class="value" id="pending-tasks">—</div>
+        <div class="label">Задач в очереди</div>
+    </div>
+    <div class="summary-item">
+        <div class="value" id="running-tasks">—</div>
+        <div class="label">Выполняется сейчас</div>
+    </div>
+    <div class="summary-item">
+        <div class="value" id="completed-tasks">—</div>
+        <div class="label">Завершено всего</div>
+    </div>
+    <div class="summary-item">
+        <div class="value" id="failed-tasks">—</div>
+        <div class="label">С ошибками</div>
+    </div>
+    <div class="summary-item">
+        <div class="value" id="networks-count">—</div>
+        <div class="label">Партнёрских сетей</div>
+    </div>
+</div>
+
+<!-- Быстрые действия -->
+<div class="card">
+    <h3 class="card-title">Быстрые действия</h3>
+    <p style="color: var(--text-secondary); margin: 0;">
+        Команды агенту отправляются через консоль. Введите команду в окне агента:
+    </p>
+    <ul style="color: var(--text-secondary); margin-top: 12px; line-height: 1.8;">
+        <li><code>найди партнёрские сети</code> — запуск разведки</li>
+        <li><code>покажи найденные сети</code> — список сетей в базе</li>
+        <li><code>здоровье</code> — диагностика системы</li>
+    </ul>
+</div>
+{% endblock %}

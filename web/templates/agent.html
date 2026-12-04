@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+
+{% block title %}Работа агента — ПАРТНЁР{% endblock %}
+
+{% block content %}
+<div class="card">
+    <h3 class="card-title">Задачи агента</h3>
+    <table>
+        <thead>
+            <tr>
+                <th>Операция</th>
+                <th>Статус</th>
+                <th>Создана</th>
+                <th>Результат / Ошибка</th>
+                <th>ID</th>
+            </tr>
+        </thead>
+        <tbody id="tasks-tbody">
+            <tr><td colspan="5" style="text-align:center;color:var(--text-secondary)">Загрузка...</td></tr>
+        </tbody>
+    </table>
+</div>
+{% endblock %}

@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}ПАРТНЁР{% endblock %}</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <div class="top-header">
+        <h1>ПАРТНЁР</h1>
+        <div id="mini-status" style="color: var(--text-secondary); font-size: 13px;">
+            Загрузка...
+        </div>
+    </div>
+
+    <nav class="nav-menu">
+        <a href="/" class="{% if request.url.path == '/' %}active{% endif %}">Главная</a>
+        <a href="/agent" class="{% if request.url.path == '/agent' %}active{% endif %}">Работа агента</a>
+        <a href="/audit" class="{% if request.url.path == '/audit' %}active{% endif %}">Журнал</a>
+    </nav>
+
+    <div class="container">
+        {% block content %}{% endblock %}
+    </div>
+
+    <script src="/static/js/app.js"></script>
+</body>
+</html>

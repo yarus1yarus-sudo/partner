@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+
+{% block title %}Журнал работы — ПАРТНЁР{% endblock %}
+
+{% block content %}
+<div class="card">
+    <h3 class="card-title">Журнал событий</h3>
+    <table>
+        <thead>
+            <tr>
+                <th>Время</th>
+                <th>Тип события</th>
+                <th>Операция</th>
+                <th>Решение</th>
+                <th>Подробности</th>
+            </tr>
+        </thead>
+        <tbody id="audit-tbody">
+            <tr><td colspan="5" style="text-align:center;color:var(--text-secondary)">Загрузка...</td></tr>
+        </tbody>
+    </table>
+</div>
+{% endblock %}
